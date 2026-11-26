@@ -1,0 +1,90 @@
+name: Filatov charge planner CI and Terraform delivery
+'on':
+  push:
+    branches: [main]
+    paths: ['students/filatov/**', '.github/workflows/filatov.yml']
+  pull_request:
+    paths: ['students/filatov/**', '.github/workflows/filatov.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: filatov-pz14-ec2
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: students/filatov
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+      - run: npm test
+      - run: python3 test/deploy_test.py
+      - run: docker build -t tesla-charge-planner:ci .
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_PZ14_PUBLISH == 'true'
+    environment: docker-pz14
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Publish tested exact revision without any AWS access
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$DOCKER_USERNAME" =~ ^[a-z0-9][a-z0-9_-]*$ && -n "$DOCKER_TOKEN" ]]
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/pz14-docker.XXXXXX")
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$DOCKER_TOKEN" | docker login -u "$DOCKER_USERNAME" --password-stdin
+          image="$DOCKER_USERNAME/tesla-charge-planner:$GITHUB_SHA"
+          docker build -t "$image" .
+          docker push "$image"
+
+  deliver:
+    needs: [verify, publish]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_PZ14_DEPLOY == 'true'
+    environment: ec2-pz14
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      AWS_ACCOUNT_ID: ${{ vars.PZ14_AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.PZ14_TF_STATE_BUCKET }}
+      TF_VAR_ami_id: ${{ vars.PZ14_AMI_ID }}
+      TF_VAR_subnet_id: ${{ vars.PZ14_SUBNET_ID }}
+      TF_VAR_key_name: ${{ vars.PZ14_KEY_NAME }}
+      PZ14_APP_CLIENT_CIDR: ${{ vars.PZ14_APP_CLIENT_CIDR }}
+      PZ14_GATE: ${{ vars.ENABLE_PZ14_DEPLOY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: '1.17.2'
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: eu-north-1
+          allowed-account-ids: ${{ vars.PZ14_AWS_ACCOUNT_ID }}
+      - name: Terraform create or reconcile and SSH deploy
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          EC2_SSH_KEY_B64: ${{ secrets.EC2_SSH_KEY_B64 }}
+        run: bash deploy/apply-and-deploy.sh

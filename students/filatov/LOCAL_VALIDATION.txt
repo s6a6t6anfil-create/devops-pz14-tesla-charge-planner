@@ -1,0 +1,14 @@
+2026-11-26 local preparation - NOT a completed live deployment
+
+Template main: 72ac708e5651d37c4ac6daa43aab77510bb6e368.
+Teacher root README and students/README retained.
+Own application: Tesla Charge Planner; source under students/filatov.
+PASS Node application: 3 test groups including real localhost HTTP request, numerical result, invalid input, UI asset and traversal rejection.
+PASS Python deployment safety: 3 tests for authenticated AWS console instance/key binding and fail-closed cleanup scope.
+PASS Terraform 1.17.2 fmt and validate; cached AWS provider6.73.0 reused with the existing checksum lock. Backend disabled and AWS credential/config paths disabled for this check. No AWS API calls.
+PASS Terraform mock-provider test: 5 runs (closed ports; explicit /32; reject globalSSH/globalHTTP/otherregion). Mock tests do not provision AWS.
+PASS workflow YAML and shell syntax; main/publication gate separate from EC2/provisioning gate; no AWS credentials in publication job.
+PASS .gitignore excludes state/runtime/plans/keys/env; neutral tfvars and dependency lock remain eligible for Git.
+Pinned action SHAs verified with read-only git ls-remote against official action repositories.
+No Docker build/run, Docker Hub/GitHub publication, credentials access, AWS plan/apply/destroy, VM start or external resource mutation performed.
+Remaining: user-approved publication, Docker local proof after mobile/VM coordination, real Secrets and scoped AWS policy, private S3 backend, verified account/subnet/AMI/key, approved EC2 costs and actual Actions run, HTTP/health evidence, close ingress and scoped destroy.
