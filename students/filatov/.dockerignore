@@ -1,0 +1,14 @@
+.git
+.github
+infra
+deploy
+node_modules
+.env*
+*.pem
+*.key
+**/.terraform
+**/*.tfstate*
+**/*.tfplan
+*.log
+README.md
+LOCAL_VALIDATION.txt

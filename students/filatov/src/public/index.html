@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tesla Charge Planner</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main><p class="eyebrow">Навчальний DevOps проєкт</p><h1>Планувальник заряджання Tesla</h1>
+<p>Оцініть потрібну енергію, час і вартість заряджання за своїми параметрами.</p>
+<form id="planner">
+<label>Корисна ємність батареї, кВт·год<input name="capacityKwh" type="number" min="1" max="250" step="0.1" value="75" required></label>
+<label>Поточний рівень, %<input name="currentPercent" type="number" min="0" max="100" step="0.1" value="20" required></label>
+<label>Цільовий рівень, %<input name="targetPercent" type="number" min="0" max="100" step="0.1" value="80" required></label>
+<label>Потужність із мережі, кВт<input name="powerKw" type="number" min="0.1" max="350" step="0.1" value="7.4" required></label>
+<label>Тариф, грн/кВт·год<input name="pricePerKwh" type="number" min="0" max="1000" step="0.01" value="8" required></label>
+<label>Ефективність заряджання, %<input name="efficiencyPercent" type="number" min="50" max="100" step="0.1" value="90" required></label>
+<button type="submit">Розрахувати</button></form>
+<section id="result" aria-live="polite"><p>Заповніть параметри та натисніть «Розрахувати».</p></section>
+<footer>Філатов Олександр Юрійович · КН-42 · Приблизний розрахунок, не керування автомобілем.</footer></main></body></html>
