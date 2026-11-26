@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${RUNNER_TEMP:?This script is for the reviewed GitHub Actions job}"
+[[ "$PZ14_GATE" == true && "$GITHUB_REF" == refs/heads/main ]]
+[[ "$DOCKER_USERNAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+[[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+[[ "$TF_STATE_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]
+[[ "$TF_VAR_key_name" =~ ^[A-Za-z0-9._-]{1,255}$ ]]
+[[ -n "$EC2_SSH_KEY_B64" ]]
+export TF_IN_AUTOMATION=true AWS_DEFAULT_REGION=eu-north-1 AWS_REGION=eu-north-1
+export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID"
+export TF_VAR_app_cidr="$PZ14_APP_CLIENT_CIDR"
+runner_ip=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
+python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global; net=ipaddress.IPv4Network(sys.argv[2]); assert net.prefixlen==32 and net.network_address.is_global' "$runner_ip" "$TF_VAR_app_cidr"
+export TF_VAR_ssh_cidr="$runner_ip/32"
+work=$(mktemp -d "$RUNNER_TEMP/pz14.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+printf '%s' "$EC2_SSH_KEY_B64" | base64 --decode >"$work/key"
+ssh-keygen -y -P '' -f "$work/key" >/dev/null
+
+# State never goes to the public repository or a workflow artifact.
+terraform -chdir=infra init -input=false -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="key=students/filatov/pz14/terraform.tfstate" -backend-config="region=eu-north-1" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
+cleanup() {
+  status=$?
+  trap - EXIT
+  export TF_VAR_ssh_cidr="" TF_VAR_app_cidr=""
+  # Best effort after initialization. An expired AWS session or hard-killed
+  # runner can prevent cleanup: operator must verify/revoke the two own rules.
+  if [[ -d infra/.terraform ]]; then
+    terraform -chdir=infra plan -input=false -target=aws_vpc_security_group_ingress_rule.ssh -target=aws_vpc_security_group_ingress_rule.app -out="$work/close.tfplan" &&
+      terraform -chdir=infra show -json "$work/close.tfplan" | python3 deploy/check-close-plan.py &&
+      terraform -chdir=infra apply -input=false "$work/close.tfplan" || status=1
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+terraform -chdir=infra validate
+terraform -chdir=infra plan -input=false -out="$work/create.tfplan"
+terraform -chdir=infra apply -input=false "$work/create.tfplan"
+ip=$(terraform -chdir=infra output -raw instance_ip)
+instance=$(terraform -chdir=infra output -raw instance_id)
+[[ "$instance" =~ ^i-[0-9a-f]{17}$ ]]
+aws ec2 wait instance-status-ok --instance-ids "$instance"
+# Never trust a key collected only with unverified ssh-keyscan.
+for i in {1..60}; do
+  if aws ec2 get-console-output --instance-id "$instance" --latest --output json |
+       python3 deploy/known_host.py "$instance" "$ip" >"$work/known_hosts"; then break; fi
+  [[ "$i" != 60 ]] || exit 1
+  sleep 5
+done
+ssh_opts=(-i "$work/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$work/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10)
+ssh "${ssh_opts[@]}" "ubuntu@$ip" 'sudo cloud-init status --wait >/dev/null'
+image="$DOCKER_USERNAME/tesla-charge-planner:$GITHUB_SHA"
+ssh "${ssh_opts[@]}" "ubuntu@$ip" "bash -s -- '$image' '$instance'" <deploy/run-container.sh
+printf 'Verified PZ14 instance %s at %s\n' "$instance" "$ip"
+# The app-client /32 may visit TCP3000 during the job; cleanup closes it afterwards.
