@@ -40,7 +40,31 @@ cleanup() {
 }
 trap cleanup EXIT
 terraform -chdir=infra validate
+existing=$(terraform -chdir=infra output -raw instance_id 2>/dev/null || true)
+if [[ "$existing" =~ ^i-[0-9a-f]{17}$ ]]; then
+  tag=$(aws ec2 describe-instances --instance-ids "$existing" --query 'Reservations[0].Instances[0].Tags[?Key==`Project`].Value | [0]' --output text)
+  [[ "$tag" == optima-devops-pz14 ]]
+  instance="$existing"
+  previous_state=$(aws ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].State.Name' --output text)
+  if [[ "$previous_state" == stopping ]]; then
+    aws ec2 wait instance-stopped --instance-ids "$instance"
+    previous_state=stopped
+  fi
+  if [[ "$previous_state" == stopped ]]; then
+    aws ec2 start-instances --instance-ids "$instance" --query 'StartingInstances[].CurrentState.Name' --output text
+    aws ec2 wait instance-running --instance-ids "$instance"
+  fi
+fi
 terraform -chdir=infra plan -input=false -var="ssh_cidr=$TF_VAR_ssh_cidr" -var="app_cidr=$TF_VAR_app_cidr" -out="$work/create.tfplan"
+terraform -chdir=infra show -json "$work/create.tfplan" | python3 -c '
+import json
+import sys
+
+plan = json.load(sys.stdin)
+if any(item["type"] == "aws_instance" and "delete" in item["change"]["actions"]
+       for item in plan.get("resource_changes", [])):
+    sys.exit("Refusing to replace or delete the deployment instance.")
+'
 terraform -chdir=infra apply -input=false "$work/create.tfplan"
 instance=$(terraform -chdir=infra output -raw instance_id)
 [[ "$instance" =~ ^i-[0-9a-f]{17}$ ]]
