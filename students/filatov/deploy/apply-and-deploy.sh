@@ -53,13 +53,17 @@ ip=$(aws ec2 describe-instances --instance-ids "$instance" --query 'Reservations
 python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$ip"
 # Never trust a key collected only with unverified ssh-keyscan.
 for i in {1..60}; do
+  ssh-keyscan -T 5 -t ed25519 "$ip" >"$work/candidate" 2>/dev/null || true
   if aws ec2 get-console-output --instance-id "$instance" --latest --output json |
-       python3 deploy/known_host.py "$instance" "$ip" >"$work/known_hosts"; then break; fi
+       python3 deploy/known_host.py "$instance" "$ip" "$work/candidate" >"$work/known_hosts"; then break; fi
   [[ "$i" != 60 ]] || exit 1
   sleep 5
 done
 ssh_opts=(-i "$work/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$work/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10)
-ssh "${ssh_opts[@]}" "ubuntu@$ip" 'sudo cloud-init status --wait >/dev/null'
+ssh "${ssh_opts[@]}" "ubuntu@$ip" 'sudo cloud-init status --wait >/dev/null || true'
+if ! ssh "${ssh_opts[@]}" "ubuntu@$ip" 'command -v docker >/dev/null'; then
+  ssh "${ssh_opts[@]}" "ubuntu@$ip" 'sudo -n bash -s' <infra/bootstrap.sh
+fi
 image="$DOCKER_USERNAME/tesla-charge-planner:$GITHUB_SHA"
 ssh "${ssh_opts[@]}" "ubuntu@$ip" "bash -s -- '$image' '$instance'" <deploy/run-container.sh
 printf 'Verified PZ14 instance %s at %s\n' "$instance" "$ip"

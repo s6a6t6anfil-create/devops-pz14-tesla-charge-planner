@@ -81,6 +81,8 @@ resource "aws_vpc_security_group_egress_rule" "web" {
 }
 
 resource "aws_instance" "pz14" {
+  depends_on = [aws_vpc_security_group_egress_rule.web]
+
   ami                                  = data.aws_ami.ubuntu.id
   instance_type                        = var.instance_type
   subnet_id                            = data.aws_subnet.selected.id
