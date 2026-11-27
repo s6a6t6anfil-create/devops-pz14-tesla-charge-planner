@@ -58,6 +58,9 @@ jobs:
     needs: [verify, publish]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_PZ14_DEPLOY == 'true'
     environment: ec2-pz14
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -76,7 +79,17 @@ jobs:
         with:
           terraform_version: '1.17.2'
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
+      - name: Assume the deployment role through OIDC
+        if: vars.PZ14_AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
+        with:
+          role-to-assume: ${{ vars.PZ14_AWS_ROLE_ARN }}
+          role-session-name: pz14-${{ github.run_id }}
+          aws-region: eu-north-1
+          allowed-account-ids: ${{ vars.PZ14_AWS_ACCOUNT_ID }}
+      - name: Use explicitly configured temporary credentials
+        if: vars.PZ14_AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

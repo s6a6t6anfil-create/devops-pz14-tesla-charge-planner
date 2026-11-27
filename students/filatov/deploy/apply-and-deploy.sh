@@ -10,9 +10,9 @@ umask 077
 [[ -n "$EC2_SSH_KEY_B64" ]]
 export TF_IN_AUTOMATION=true AWS_DEFAULT_REGION=eu-north-1 AWS_REGION=eu-north-1
 export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID"
-export TF_VAR_app_cidr="$PZ14_APP_CLIENT_CIDR"
 runner_ip=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com)
-python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global; net=ipaddress.IPv4Network(sys.argv[2]); assert net.prefixlen==32 and net.network_address.is_global' "$runner_ip" "$TF_VAR_app_cidr"
+python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global; net=sys.argv[2]; assert not net or (ipaddress.IPv4Network(net).prefixlen==32 and ipaddress.IPv4Network(net).network_address.is_global)' "$runner_ip" "${PZ14_APP_CLIENT_CIDR:-}"
+export TF_VAR_app_cidr="${PZ14_APP_CLIENT_CIDR:-}"
 export TF_VAR_ssh_cidr="$runner_ip/32"
 work=$(mktemp -d "$RUNNER_TEMP/pz14.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -32,6 +32,9 @@ cleanup() {
       terraform -chdir=infra show -json "$work/close.tfplan" | python3 deploy/check-close-plan.py &&
       terraform -chdir=infra apply -input=false "$work/close.tfplan" || status=1
   fi
+  if [[ "${instance:-}" =~ ^i-[0-9a-f]{17}$ ]]; then
+    aws ec2 stop-instances --instance-ids "$instance" --query 'StoppingInstances[].CurrentState.Name' --output text || status=1
+  fi
   rm -rf "$work"
   exit "$status"
 }
@@ -39,10 +42,15 @@ trap cleanup EXIT
 terraform -chdir=infra validate
 terraform -chdir=infra plan -input=false -out="$work/create.tfplan"
 terraform -chdir=infra apply -input=false "$work/create.tfplan"
-ip=$(terraform -chdir=infra output -raw instance_ip)
 instance=$(terraform -chdir=infra output -raw instance_id)
 [[ "$instance" =~ ^i-[0-9a-f]{17}$ ]]
+instance_state=$(aws ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].State.Name' --output text)
+if [[ "$instance_state" == stopped ]]; then
+  aws ec2 start-instances --instance-ids "$instance" --query 'StartingInstances[].CurrentState.Name' --output text
+fi
 aws ec2 wait instance-status-ok --instance-ids "$instance"
+ip=$(aws ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$ip"
 # Never trust a key collected only with unverified ssh-keyscan.
 for i in {1..60}; do
   if aws ec2 get-console-output --instance-id "$instance" --latest --output json |

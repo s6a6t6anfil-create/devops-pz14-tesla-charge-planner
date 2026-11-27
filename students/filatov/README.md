@@ -49,7 +49,7 @@ Dockerfile виконує тести в окремій стадії, копію�
 5. SSH TCP22 відкрито лише для поточного IPv4 GitHub runner /32. HTTP3000 — лише для погодженого клієнта /32. Bootstrap встановлює Docker через офіційний підписаний Ubuntu Noble apt repo та задає навчальне автостоп-вікно110хв. Жодних приватних ключів в user_data немає.
 6. Для довіри SSH public host key береться з **автентифікованої AWS GetConsoleOutput** саме створеного instance ID. Bootstrap друкує тільки public Ed25519 key з визначеним маркером. Parser перевіряє InstanceId і wire-формат ключа. Unverified ssh-keyscan та StrictHostKeyChecking=no відсутні.
 7. Через pinned SSH доставляється команда запуску exact image. Remote script ще раз звіряє instance-id через IMDSv2, замінює лише свій labeled container optima-pz14, перевіряє /healthz, реальний розрахунок API і Docker health=healthy. Немає доступу до інших контейнерів або БД.
-8. Cleanup trap закриває обидва вхідні правила. Цільовий cleanup plan додатково відхиляє створення, заміну чи видалення поза цими двома правилами. Втрата runner або закінчення AWS сесії може завадити trap: оператор завжди перевіряє SG і за потреби прибирає лише ці правила вручну. Сервер залишається для окремого погодженого destroy; автостоп не видаляє диск або backend.
+8. Cleanup trap закриває обидва вхідні правила. Цільовий cleanup plan додатково відхиляє створення, заміну чи видалення поза цими двома правилами. Втрата runner або закінчення AWS сесії може завадити trap: оператор завжди перевіряє SG і за потреби прибирає лише ці правила вручну. Після перевірки workflow запитує зупинку EC2. Сервер залишається для окремого погодженого destroy; автостоп не видаляє диск або backend.
 
 ## GitHub Secrets
 
@@ -75,7 +75,8 @@ Dockerfile виконує тести в окремій стадії, копію�
 - PZ14_AMI_ID: перевірений Canonical Ubuntu24.04 amd64 AMI; owner099720109477.
 - PZ14_SUBNET_ID: існуюча погоджена public subnet із route до Internet Gateway.
 - PZ14_KEY_NAME: ключ із відповідним EC2_SSH_KEY_B64; не PEM шлях.
-- PZ14_APP_CLIENT_CIDR: конкретний публічний IPv4 клієнта /32.
+- PZ14_APP_CLIENT_CIDR: необов’язковий публічний IPv4 клієнта /32. Порожнє значення залишає TCP3000 закритим.
+- PZ14_AWS_ROLE_ARN: ARN ролі OIDC для середовища ec2-pz14. Якщо задано, AWS-ключі у GitHub не потрібні.
 
 ## Terraform state і підготовка backend
 
