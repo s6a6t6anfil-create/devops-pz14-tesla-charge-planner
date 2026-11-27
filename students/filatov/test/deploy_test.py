@@ -28,6 +28,13 @@ class DeploymentSafety(unittest.TestCase):
         self.assertEqual(known.extract(payload, self.instance, self.ip, self.ip+' '+self.key), self.ip+' '+self.key+'\n')
         with self.assertRaises(ValueError):
             known.extract(payload, self.instance, self.ip, '8.8.8.8 '+self.key)
+    def test_recorded_console_pin_is_bound_to_the_same_instance(self):
+        digest = hashlib.sha256(base64.b64decode(self.key.split()[1])).digest()
+        pin = self.instance+' SHA256:'+base64.b64encode(digest).decode().rstrip('=')
+        payload = {'InstanceId': self.instance, 'Output': 'second boot without keys'}
+        self.assertEqual(known.extract(payload, self.instance, self.ip, self.ip+' '+self.key, pin), self.ip+' '+self.key+'\n')
+        with self.assertRaises(ValueError):
+            known.extract(payload, self.instance, self.ip, self.ip+' '+self.key, pin.replace(self.instance, 'i-99999999999999999'))
     def test_cleanup_rejects_resource_create_or_wrong_delete(self):
         script=ROOT/'deploy/check-close-plan.py'
         for address,actions,expected in [

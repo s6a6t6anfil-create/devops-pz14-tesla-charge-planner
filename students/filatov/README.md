@@ -76,6 +76,7 @@ Dockerfile виконує тести в окремій стадії, копію�
 - PZ14_SUBNET_ID: існуюча погоджена public subnet із route до Internet Gateway.
 - PZ14_KEY_NAME: ключ із відповідним EC2_SSH_KEY_B64; не PEM шлях.
 - PZ14_APP_CLIENT_CIDR: необов’язковий публічний IPv4 клієнта /32. Порожнє значення залишає TCP3000 закритим.
+- PZ14_EXISTING_HOST_PIN: необов’язкова пара instance ID і відбитка SHA256, зчитаного з автентифікованої AWS-консолі під час першого старту. Використовується лише для цього instance ID після перезапуску, якщо поточний журнал більше не містить відбитка.
 - PZ14_AWS_ROLE_ARN: ARN ролі OIDC для середовища ec2-pz14. Якщо задано, AWS-ключі у GitHub не потрібні.
 
 ## Terraform state і підготовка backend

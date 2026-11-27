@@ -70,6 +70,7 @@ jobs:
       TF_VAR_subnet_id: ${{ vars.PZ14_SUBNET_ID }}
       TF_VAR_key_name: ${{ vars.PZ14_KEY_NAME }}
       PZ14_APP_CLIENT_CIDR: ${{ vars.PZ14_APP_CLIENT_CIDR }}
+      PZ14_EXISTING_HOST_PIN: ${{ vars.PZ14_EXISTING_HOST_PIN }}
       PZ14_GATE: ${{ vars.ENABLE_PZ14_DEPLOY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
