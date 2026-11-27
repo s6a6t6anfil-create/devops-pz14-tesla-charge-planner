@@ -28,7 +28,7 @@ cleanup() {
   # Best effort after initialization. An expired AWS session or hard-killed
   # runner can prevent cleanup: operator must verify/revoke the two own rules.
   if [[ -d infra/.terraform ]]; then
-    terraform -chdir=infra plan -input=false -target=aws_vpc_security_group_ingress_rule.ssh -target=aws_vpc_security_group_ingress_rule.app -out="$work/close.tfplan" &&
+    terraform -chdir=infra plan -input=false -var=ssh_cidr= -var=app_cidr= -target=aws_vpc_security_group_ingress_rule.ssh -target=aws_vpc_security_group_ingress_rule.app -out="$work/close.tfplan" &&
       terraform -chdir=infra show -json "$work/close.tfplan" | python3 deploy/check-close-plan.py &&
       terraform -chdir=infra apply -input=false "$work/close.tfplan" || status=1
   fi
@@ -40,7 +40,7 @@ cleanup() {
 }
 trap cleanup EXIT
 terraform -chdir=infra validate
-terraform -chdir=infra plan -input=false -out="$work/create.tfplan"
+terraform -chdir=infra plan -input=false -var="ssh_cidr=$TF_VAR_ssh_cidr" -var="app_cidr=$TF_VAR_app_cidr" -out="$work/create.tfplan"
 terraform -chdir=infra apply -input=false "$work/create.tfplan"
 instance=$(terraform -chdir=infra output -raw instance_id)
 [[ "$instance" =~ ^i-[0-9a-f]{17}$ ]]
